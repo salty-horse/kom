@@ -41,6 +41,7 @@
 #include "kom/game.h"
 #include "kom/input.h"
 #include "kom/panel.h"
+#include "kom/pacman.h"
 #include "kom/screen.h"
 #include "kom/sound.h"
 #include "kom/database.h"
@@ -53,7 +54,7 @@ namespace Kom {
 using Common::String;
 using Common::Path;
 
-Game::Game(KomEngine *vm, OSystem *system) : _system(system), _vm(vm) {
+Game::Game(KomEngine *vm, OSystem *system) : _system(system), _vm(vm), _pacmanResult(0) {
 	_videoPlayer = new VideoPlayer(_vm);
 }
 
@@ -1907,6 +1908,9 @@ void Game::loopInterfaceCollide() {
 int16 Game::doExternalAction(const char *action) {
 	if (strcmp(action, "recruit") == 0) {
 		doRecruitmentScreen();
+
+	} else if (strcmp(action, "pacman") == 0) {
+		return runPacmanMinigame(this);
 
 	} else if (strcmp(action, "getquest") == 0) {
 		return _player.selectedQuest;

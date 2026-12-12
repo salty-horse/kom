@@ -77,7 +77,7 @@ public:
 
 	void processGraphics(int mode, bool samplePlaying = false);
 	void drawDirtyRects();
-	void gfxUpdate();
+	void gfxUpdate(bool waitForInput = true);
 	void clearScreen(bool now = false);
 	void clearRoom();
 	void drawActorFrameScaled(const int8 *data, uint16 width, uint16 height, int16 xStart, int16 yStart,
@@ -117,6 +117,7 @@ public:
 	void setPalette();
 
 	void setBrightness(uint16 brightness) { _newBrightness = brightness; }
+	uint16 getBrightness() const { return _currBrightness; }
 
 	void displayDoors();
 
