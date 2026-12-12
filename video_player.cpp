@@ -20,11 +20,13 @@
  *
  */
 
+#include "common/array.h"
 #include "common/events.h"
 #include "common/system.h"
 #include "common/keyboard.h"
 #include "common/textconsole.h"
 #include "common/path.h"
+#include "common/stream.h"
 
 #include "graphics/surface.h"
 #include "graphics/palette.h"
@@ -41,8 +43,127 @@ using Common::Path;
 
 namespace Kom {
 
+class WindowFlicDecoder::WindowTrack : public FlicVideoTrack {
+public:
+	using FlicVideoTrack::FlicVideoTrack;
+	const byte *_background = nullptr;
+
+	void handleFrame() override;
+
+private:
+	Common::Array<byte> _chunk;
+	void decodeWindowRuns(uint32 size);
+};
+
+bool WindowFlicDecoder::loadStream(Common::SeekableReadStream *stream) {
+	close();
+	stream->skip(4);
+	const uint16 type = stream->readUint16LE();
+	const uint16 frames = stream->readUint16LE();
+	const uint16 width = stream->readUint16LE();
+	const uint16 height = stream->readUint16LE();
+	const uint16 depth = stream->readUint16LE();
+	if (type != 0xaf12 || !frames || width != SCREEN_W || (height != ROOM_H && height != SCREEN_H) || depth != 8) {
+		delete stream;
+		return false;
+	}
+
+	addTrack(new WindowTrack(stream, frames, width, height));
+	return true;
+}
+
+void WindowFlicDecoder::setBackground(const byte *background) {
+	static_cast<WindowTrack *>(getTrack(0))->_background = background;
+}
+
+void WindowFlicDecoder::WindowTrack::decodeWindowRuns(uint32 size) {
+	const byte *src = _chunk.data();
+	const byte *end = src + size;
+	for (int y = 0; y < getHeight(); ++y) {
+		byte *dst = (byte *)_surface->getBasePtr(0, y);
+		const byte *bg = _background && y < ROOM_H ? _background + y * SCREEN_W : nullptr;
+		if (src == end)
+			error("Missing KOM FLIC scanline");
+		++src; // Obsolete packet count
+		for (int x = 0; x < SCREEN_W;) {
+			if (end - src < 2)
+				error("Truncated KOM FLIC byte run");
+			const int run = (int8)*src++;
+			const int count = ABS(run);
+			if (!count || count > SCREEN_W - x || (run < 0 && count > end - src))
+				error("Invalid KOM FLIC byte run");
+
+			if (run > 0) {
+				if (bg && !*src)
+					memcpy(dst + x, bg + x, count);
+				else
+					memset(dst + x, *src, count);
+				++src;
+			} else {
+				// KOM checks transparency only if the literal run starts with zero.
+				if (bg && !*src) {
+					for (int i = 0; i < count; ++i)
+						dst[x + i] = src[i] ? src[i] : bg[x + i];
+				} else {
+					memcpy(dst + x, src, count);
+				}
+				src += count;
+			}
+			x += count;
+		}
+	}
+}
+
+void WindowFlicDecoder::WindowTrack::handleFrame() {
+	const uint16 chunks = _fileStream->readUint16LE();
+	const uint16 delay = _fileStream->readUint16LE();
+	if (delay)
+		_frameDelay = delay;
+	_fileStream->skip(6);
+
+	for (uint i = 0; i < chunks; ++i) {
+		const uint32 size = _fileStream->readUint32LE();
+		const uint16 type = _fileStream->readUint16LE();
+		if (size < 6 || size - 6 > _fileStream->size() - _fileStream->pos())
+			error("Invalid KOM FLIC chunk");
+
+		const uint32 length = size - 6;
+		if (type == 4 || type == 18) { // External palette and unused thumbnail
+			_fileStream->skip(length);
+			continue;
+		}
+		if (type != 7 && type != 15)
+			error("Unsupported KOM FLIC chunk %u", type);
+		if (length > _chunk.size())
+			_chunk.resize(length);
+		if (length < 2 || _fileStream->read(_chunk.data(), length) != length)
+			error("Truncated KOM FLIC chunk");
+
+		if (type == 15) { // BRUN
+			decodeWindowRuns(length);
+			continue;
+		}
+
+		// SS2: only newly written pixels can expose the background.
+		decodeDeltaFLC(_chunk.data());
+		if (_background) {
+			for (const auto &rect : _dirtyRects) {
+				if (rect.top >= ROOM_H)
+					continue;
+				byte *dst = (byte *)_surface->getBasePtr(0, rect.top);
+				const byte *bg = _background + rect.top * SCREEN_W;
+				for (int x = rect.left; x < rect.right; ++x) {
+					if (!dst[x])
+						dst[x] = bg[x];
+				}
+			}
+		}
+		clearDirtyRects();
+	}
+}
+
 VideoPlayer::VideoPlayer(KomEngine *vm) : _vm(vm),
-	_smk(), _background(0) {
+	_smk() {
 	_eventMan = _vm->_system->getEventManager();
 }
 
@@ -72,6 +193,7 @@ void VideoPlayer::processEvents() {
 
 bool VideoPlayer::playVideo(const Path &filename) {
 	_skipVideo = false;
+	byte *background = nullptr;
 	byte backupPalette[256 * 3];
 
 	// Backup the palette
@@ -102,7 +224,8 @@ bool VideoPlayer::playVideo(const Path &filename) {
 
 		_vm->sound()->playFileSFX(filenameWithoutExt.append("raw"), &_soundHandle);
 
-		_background = _vm->screen()->createZoomBlur(160, 100);
+		background = _vm->screen()->createZoomBlur(160, 100);
+		_flic.setBackground(background);
 	}
 
 	_vm->_system->fillScreen(0);
@@ -120,10 +243,7 @@ bool VideoPlayer::playVideo(const Path &filename) {
 
 	_player->close();
 
-	if (_background) {
-		delete[] _background;
-		_background = 0;
-	}
+	delete[] background;
 
 	_vm->_system->fillScreen(0);
 	_vm->_system->updateScreen();
@@ -150,18 +270,9 @@ void VideoPlayer::processFrame() {
 		_vm->_system->getPaletteManager()->setPalette(_smk.getPalette(), 0, 256);
 	}
 
-	if (!_background) {
-		for (uint16 y = 0; y < frame->h; y++)
-			memcpy((byte *)screen->getPixels() + y * screen->pitch, (const byte *)frame->getPixels() + y * frame->pitch, frame->w);
-
-	} else {
-		memcpy((byte *)screen->getPixels(), _background, SCREEN_W * ROOM_H);
-		for (int i = 0; i < SCREEN_W * ROOM_H; i++) {
-			byte color = ((const byte *)frame->getPixels())[i];
-			if (color != 0)
-				((byte *)screen->getPixels())[i] = color;
-		}
-	}
+	const int height = _player == &_flic ? ROOM_H : (int)frame->h;
+	for (int y = 0; y < height; ++y)
+		memcpy(screen->getBasePtr(0, y), frame->getBasePtr(0, y), frame->w);
 
 	_vm->_system->unlockScreen();
 
@@ -175,8 +286,8 @@ void VideoPlayer::processFrame() {
 void VideoPlayer::loadTalkVideo(const Path &filename, byte *background) {
 	if (!_flic.loadFile(filename))
 		error("Could not load video file: %s\n", filename.toString().c_str());
+	_flic.setBackground(background);
 	_flic.start();
-	_background = background;
 }
 
 void VideoPlayer::drawTalkFrame(int frame) {
@@ -191,7 +302,7 @@ void VideoPlayer::drawTalkFrame(int frame) {
 		surface = _flic.decodeNextFrame();
 	}
 
-	_vm->screen()->drawTalkFrame(surface, _background);
+	_vm->screen()->drawTalkFrame(surface);
 }
 
 void VideoPlayer::drawTalkFrameCycle() {
@@ -199,7 +310,7 @@ void VideoPlayer::drawTalkFrameCycle() {
 		_flic.rewind();
 
 	const Graphics::Surface *surface = _flic.decodeNextFrame();
-	_vm->screen()->drawTalkFrame(surface, _background);
+	_vm->screen()->drawTalkFrame(surface);
 }
 
 } // End of namespace Kom
