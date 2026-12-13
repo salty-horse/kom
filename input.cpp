@@ -35,12 +35,17 @@
 
 namespace Kom {
 
-Input::Input(KomEngine *vm, OSystem *system) : _system(system), _vm(vm), _inKey(0), _debugMode(false),
+Input::Input(KomEngine *vm, OSystem *system) : _system(system), _vm(vm), _timerStart(system->getMillis()), _inKey(0), _debugMode(false),
 	_mouseX(0), _mouseY(0), _leftClick(false), _rightClick(false) {
 }
 
 Input::~Input() {
 
+}
+
+uint32 Input::getTimerTicks() const {
+	// KOMCD's default input timer runs at 50 Hz.
+	return (_system->getMillis() - _timerStart) / 20;
 }
 
 void Input::loopInput() {

@@ -13,6 +13,7 @@ MODULE_OBJS := \
 	conv.o \
 	font.o \
 	debugger.o \
+	pacman.o \
 	video_player.o \
 	detection.o \
 	metaengine.o
@@ -24,4 +25,3 @@ endif
 
 # Include common rules 
 include $(srcdir)/rules.mk
-

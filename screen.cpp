@@ -665,7 +665,7 @@ void Screen::drawDirtyRects() {
 	_fullRedraw = false;
 }
 
-void Screen::gfxUpdate() {
+void Screen::gfxUpdate(bool waitForInput) {
 
 	if (_isFading) {
 		doFadeTo();
@@ -690,12 +690,14 @@ void Screen::gfxUpdate() {
 	drawDirtyRects();
 
 
-	// FIXME: this shouldn't be called. doesn't allow long key presses
-	_vm->input()->resetInput();
+	if (waitForInput) {
+		// FIXME: this shouldn't be called. doesn't allow long key presses
+		_vm->input()->resetInput();
 
-	while (_system->getMillis() < _lastFrameTime + 41 /* 24 fps */) {
-		_vm->input()->checkKeys();
-		_system->delayMillis(10);
+		while (_system->getMillis() < _lastFrameTime + 41 /* 24 fps */) {
+			_vm->input()->checkKeys();
+			_system->delayMillis(10);
+		}
 	}
 
 	if (CursorMan.isVisible())
@@ -822,7 +824,7 @@ void Screen::drawActorFrameScaled(const int8 *data, uint16 width, uint16 height,
 
 		for (int j = 0; j < visibleWidth; ++j) {
 			if (lineBuffer[sourcePixel] != 0
-			    && (targetLine >= ROOM_H || ((const byte *)_roomMask->getPixels())[targetPixel] >= maskDepth)) {
+			    && (maskDepth == 0 || targetLine >= ROOM_H || (_roomMask && ((const byte *)_roomMask->getPixels())[targetPixel] >= maskDepth))) {
 				if (invisible)
 					_screenBuf[targetPixel] = _screenBuf[targetPixel + 8];
 				else

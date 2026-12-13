@@ -38,9 +38,21 @@ Debugger::Debugger(KomEngine *vm) : GUI::Debugger(), _vm(vm) {
 	registerCmd("give", WRAP_METHOD(Debugger, cmdGive));
 	registerCmd("proc", WRAP_METHOD(Debugger, cmdProc));
 	registerCmd("movechar", WRAP_METHOD(Debugger, cmdMoveChar));
+	registerCmd("ext", WRAP_METHOD(Debugger, cmdExt));
 	registerCmd("day", WRAP_METHOD(Debugger, cmdDay));
 	registerCmd("night", WRAP_METHOD(Debugger, cmdNight));
 	registerCmd("gold", WRAP_METHOD(Debugger, cmdGold));
+}
+
+void Debugger::onFrame() {
+	GUI::Debugger::onFrame();
+
+	if (!_pendingExternal.empty()) {
+		Common::String external = _pendingExternal;
+		_pendingExternal.clear();
+		int16 result = _vm->game()->doExternalAction(external.c_str());
+		debugPrintf("External %s returned %d\n", external.c_str(), result);
+	}
 }
 
 bool Debugger::cmdRoom(int argc, const char **argv) {
@@ -125,6 +137,17 @@ bool Debugger::cmdMoveChar(int argc, const char **argv) {
 	_vm->game()->doActionMoveChar(charId, loc, box);
 	chr->_destLoc = -4;
 	chr->_destBox = -4;
+	return false;
+}
+
+bool Debugger::cmdExt(int argc, const char **argv) {
+	if (argc != 2) {
+		debugPrintf("Usage: ext <externalName>\n");
+		return true;
+	}
+
+	_pendingExternal = argv[1];
+	detach();
 	return false;
 }
 

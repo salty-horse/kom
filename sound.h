@@ -83,6 +83,7 @@ public:
 	void stopSample(SoundSample &sample);
 	void pauseSample(SoundSample &sample, bool paused);
 	void setSampleVolume(SoundSample &sample, byte volume);
+	void setSamplePitch(SoundSample &sample, uint16 pitch);
 	uint16 getSampleElapsedTime(SoundSample &sample);
 	bool isPlaying(SoundSample &sample) { return sample.isLoaded() ? _mixer->isSoundHandleActive(sample._handle) : false; }
 

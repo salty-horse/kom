@@ -40,6 +40,7 @@ public:
 	void loopInput();
 
 	void checkKeys();
+	uint32 getTimerTicks() const;
 	bool debugMode() const { return _debugMode; }
 	void resetDebugMode() { _debugMode = false; }
 
@@ -55,6 +56,7 @@ private:
 
 	OSystem *_system;
 	KomEngine *_vm;
+	uint32 _timerStart;
 
 	int _inKey;
 	bool _debugMode;

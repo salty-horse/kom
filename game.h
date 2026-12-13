@@ -308,6 +308,7 @@ public:
 	Cb _cb;
 
 	VideoPlayer *_videoPlayer;
+	int16 _pacmanResult;
 
 	void processChars();
 	void processChar(int proc);

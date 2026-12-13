@@ -281,6 +281,11 @@ void Sound::stopSample(SoundSample &sample) {
 		stopHandle(sample._handle);
 }
 
+void Sound::setSamplePitch(SoundSample &sample, uint16 pitch) {
+	if (isPlaying(sample))
+		_mixer->setChannelRate(sample._handle, (11025U * pitch) >> 15);
+}
+
 void Sound::pauseSample(SoundSample &sample, bool paused) {
 	if (_mixer->isSoundHandleActive(sample._handle)) {
 		_mixer->pauseHandle(sample._handle, paused);

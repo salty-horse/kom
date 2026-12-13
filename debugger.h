@@ -23,6 +23,7 @@
 #ifndef KOM_DEBUGGER_H
 #define KOM_DEBUGGER_H
 
+#include "common/str.h"
 #include "gui/debugger.h"
 
 namespace Kom {
@@ -33,12 +34,14 @@ class Debugger : public GUI::Debugger {
 public:
 
 	Debugger(KomEngine *vm);
+	void onFrame() override;
 
 protected:
 	bool cmdRoom(int argc, const char **argv);
 	bool cmdGive(int argc, const char **argv);
 	bool cmdProc(int argc, const char **argv);
 	bool cmdMoveChar(int argc, const char **argv);
+	bool cmdExt(int argc, const char **argv);
 	bool cmdDay(int argc, const char **argv);
 	bool cmdNight(int argc, const char **argv);
 	bool cmdGold(int argc, const char **argv);
@@ -46,6 +49,7 @@ protected:
 private:
 
 	KomEngine *_vm;
+	Common::String _pendingExternal;
 };
 
 } // End of namespace Kom
