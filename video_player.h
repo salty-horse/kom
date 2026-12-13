@@ -38,6 +38,15 @@ class FlicDecoder : public Video::FlicDecoder {
 	void setPalette(byte *pal) {}
 };
 
+class WindowFlicDecoder : public Video::FlicDecoder {
+public:
+	bool loadStream(Common::SeekableReadStream *stream) override;
+	void setBackground(const byte *background);
+
+private:
+	class WindowTrack;
+};
+
 class VideoPlayer {
 public:
 	VideoPlayer(KomEngine *vm);
@@ -55,9 +64,8 @@ private:
 	KomEngine *_vm;
 	Common::EventManager *_eventMan;
 	Video::SmackerDecoder _smk;
-	FlicDecoder _flic;
+	WindowFlicDecoder _flic;
 	Video::VideoDecoder *_player;
-	byte *_background;
 	SoundHandle _soundHandle;
 };
 

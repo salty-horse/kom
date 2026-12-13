@@ -70,12 +70,11 @@ void Panel::update() {
 	clear();
 
 	// Draw texts
-	// FIXME - the location desc is fully centered, while the original prints it
-	//         4 pixels to the right.
-	// Actually, the original prints all text 4 pixels to the right, so we're using
-	// 6 as the column instead of 10 for the two bottom lines.
-	if (!_locationDesc.empty())
-		_vm->screen()->writeTextCentered(_panelBuf, _locationDesc.c_str(), 3, 31, true);
+	// KOM skips the four-byte panel header after drawing text, shifting it four pixels left.
+	if (!_locationDesc.empty()) {
+		const int col = (SCREEN_W - _vm->screen()->getTextWidth(_locationDesc.c_str())) / 2 - 4;
+		_vm->screen()->writeText(_panelBuf, _locationDesc.c_str(), 3, MAX(0, col), 31, true);
+	}
 
 	if (!_actionDesc.empty())
 		_vm->screen()->writeText(_panelBuf, _actionDesc.c_str(), 12, 6, 31, true);

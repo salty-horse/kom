@@ -1092,18 +1092,14 @@ void Screen::drawActorFrameLine(byte *outBuffer, const int8 *rowData, uint16 len
 void Screen::useColorSet(ColorSet *cs, uint start, bool applyImmediately) {
 	static const byte black[] = { 0, 0, 0 };
 
-	if (applyImmediately) {
-		_system->getPaletteManager()->setPalette(cs->data, start, cs->size);
-		_system->getPaletteManager()->setPalette(black, 0, 1);
-		return;
-	}
-
 	memcpy(_palette + start * 3, cs->data, cs->size * 3);
 
 	// Index 0 is always black
 	memcpy(_palette, black, 3);
 
 	_paletteChanged = true;
+	if (applyImmediately)
+		updatePaletteWithBrightness();
 }
 
 void Screen::setPaletteColor(int index, const byte color[]) {
@@ -1152,62 +1148,37 @@ void Screen::doFadeTo() {
 void Screen::updatePaletteWithBrightness() {
 	byte newPalette[256 * 3];
 
-	_paletteChanged = false;
-
-	if (_currBrightness <= 256) {
-		if (_currBrightness == 256) {
-			_system->getPaletteManager()->setPalette(_palette, 0, 256);
+	// KOM applies brightness in six-bit VGA DAC units.
+	for (uint i = 0; i < sizeof(newPalette); ++i) {
+		int value = _palette[i] >> 2;
+		if (_currBrightness <= 256) {
+			value = value * _currBrightness >> 8;
 		} else {
-			for (uint i = 0; i < 256 * 3; i++) {
-				newPalette[i] = _palette[i] * _currBrightness / 256;
-			}
-			_system->getPaletteManager()->setPalette(newPalette, 0, 256);
+			const int pulse = _currBrightness - 256;
+			if (_pulseFadeRed && i % 3 != 0)
+				value = MAX(value - pulse, 0);
+			else
+				value = MIN(value + pulse, 63);
 		}
-
-		_newBrightness = 9999;
-	} else {
-		uint16 mod = PALETTE_6BIT_TO_8BIT(_currBrightness - 256);
-		if (_pulseFadeRed) {
-			for (uint i = 0; i < 256 * 3; i++) {
-				newPalette[i] = MIN((uint16)_palette[i] + mod, 255);
-				i++;
-				newPalette[i] = MAX((uint16)_palette[i] - mod, 0);
-				i++;
-				newPalette[i] = MAX((uint16)_palette[i] - mod, 0);
-			}
-		} else {
-			for (uint i = 0; i < 256 * 3; i++) {
-				newPalette[i] = MIN((uint16)_palette[i] + mod, 255);
-			}
-		}
-		_newBrightness = 9999;
-		_system->getPaletteManager()->setPalette(newPalette, 0, 256);
+		newPalette[i] = (value << 2) | (value >> 4);
 	}
+
+	_paletteChanged = false;
+	_newBrightness = 9999;
+	_system->getPaletteManager()->setPalette(newPalette, 0, 256);
 }
 
 void Screen::createSepia(bool shop) {
 	_sepiaScreen = new byte[SCREEN_W * ROOM_H];
 	ColorSet *cs = shop ? _greenColorSet : _orangeColorSet;
 
-	_fullRedraw = true;
-	drawDirtyRects();
+	backupPalette(_sepiaBackupPalette);
 
-	Graphics::Surface *screen = _system->lockScreen();
-	assert(screen);
-
-	_system->getPaletteManager()->grabPalette(_sepiaBackupPalette, 0, 256);
-
-	for (uint y = 0; y < ROOM_H; ++y) {
-		for (uint x = 0; x < SCREEN_W; ++x) {
-			byte *color = &_sepiaBackupPalette[((uint8*)screen->getPixels())[y * SCREEN_W + x] * 3];
-			_sepiaScreen[y * SCREEN_W + x] =
-					(PALETTE_8BIT_TO_6BIT(color[0]) +
-					 PALETTE_8BIT_TO_6BIT(color[1]) +
-					 PALETTE_8BIT_TO_6BIT(color[2])) / 12 + 232;
-		}
+	// Compute shades from six-bit components before brightness is applied.
+	for (uint i = 0; i < SCREEN_W * ROOM_H; ++i) {
+		const byte *color = &_palette[_screenBuf[i] * 3];
+		_sepiaScreen[i] = ((color[0] >> 2) + (color[1] >> 2) + (color[2] >> 2)) / 12 + 232;
 	}
-
-	_system->unlockScreen();
 
 	useColorSet(cs, 224);
 }
@@ -1218,7 +1189,7 @@ void Screen::freeSepia() {
 
 	delete[] _sepiaScreen;
 	_sepiaScreen = 0;
-	_system->getPaletteManager()->setPalette(_sepiaBackupPalette, 0, 256);
+	restorePalette(_sepiaBackupPalette);
 
 	_fullRedraw = true;
 }
@@ -1499,13 +1470,8 @@ void Screen::drawBackground() {
 	}
 }
 
-void Screen::drawTalkFrame(const Graphics::Surface *frame, const byte *background) {
-	memcpy(_screenBuf, background, SCREEN_W * ROOM_H);
-	for (int i = 0; i < SCREEN_W * ROOM_H; i++) {
-		byte color = ((const byte *)frame->getPixels())[i];
-		if (color != 0)
-			_screenBuf[i] = color;
-	}
+void Screen::drawTalkFrame(const Graphics::Surface *frame) {
+	memcpy(_screenBuf, frame->getPixels(), SCREEN_W * ROOM_H);
 	_fullRedraw = true;
 }
 
